@@ -1,4 +1,4 @@
-# DesktopCompanion
+# Desktop-Companion
 
 >Open-source desktop mate (VRM mascot) — transparent, frameless, always-on-top.
 >Built with **Electron + three.js + @pixiv/three-vrm**. Runs on Windows, Linux, and macOS.
