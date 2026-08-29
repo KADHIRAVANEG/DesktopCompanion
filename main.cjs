@@ -14,6 +14,12 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 // Ask the OS scheduler to keep us out of the way.
 if (process.platform === 'win32') app.setAppUserModelId('dev.desktopcompanion');
 
+// Linux transparency fixes
+app.commandLine.appendSwitch('enable-transparent-visuals');
+// Disable hardware acceleration if transparency is still broken on some Linux setups,
+// but keep it on for now to ensure WebGL performs well.
+// app.disableHardwareAcceleration();
+
 const rendererDir = path.join(__dirname, 'renderer', 'dist');
 
 const userDataDir = app.getPath('userData');

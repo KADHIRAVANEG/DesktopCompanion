@@ -123,6 +123,21 @@ function setupIdle(vrm) {
   // Blink handled in tick.
   vrm._blinkTimer = 2 + Math.random() * 2;
   vrm._breathePhase = 0;
+
+  // Set relaxed A-pose to avoid T-pose
+  const humanoid = vrm.humanoid;
+  if (humanoid) {
+    const leftUpperArm = humanoid.getNormalizedBoneNode('leftUpperArm');
+    const rightUpperArm = humanoid.getNormalizedBoneNode('rightUpperArm');
+    if (leftUpperArm) leftUpperArm.rotation.z = 1.1;
+    if (rightUpperArm) rightUpperArm.rotation.z = -1.1;
+    
+    // Also slightly lower the shoulders for a more relaxed look
+    const leftShoulder = humanoid.getNormalizedBoneNode('leftShoulder');
+    const rightShoulder = humanoid.getNormalizedBoneNode('rightShoulder');
+    if (leftShoulder) leftShoulder.rotation.z = 0.2;
+    if (rightShoulder) rightShoulder.rotation.z = -0.2;
+  }
 }
 
 // ---------- Look at cursor ----------
