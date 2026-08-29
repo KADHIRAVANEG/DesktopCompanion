@@ -44,8 +44,7 @@ Tag push `vX.Y.Z` produces one GitHub Release with:
   Gatekeeper will warn on first launch until the app is code-signed — users can
   right-click → Open to bypass.
 - **Linux transparency**: requires a compositor (GNOME/KDE default, some tiling
-  WMs need `picom` or similar). Without one the mascot renders on a solid
-  background.
+  WMs need `picom` or similar). The app includes `--enable-transparent-visuals` to ensure proper alpha blending. Without a compositor, the mascot renders on a solid background.
 - **Tray icon**: macOS expects a small monochrome template image. The current
   `assets/tray.png` fallback works; swap in a `@2x` template PNG later for
   Retina.
