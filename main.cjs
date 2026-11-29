@@ -21,6 +21,11 @@ if (process.platform === 'win32') app.setAppUserModelId('dev.desktopcompanion');
 
 // Linux transparency support
 app.commandLine.appendSwitch('enable-transparent-visuals');
+if (process.platform === 'linux' && process.env.DISPLAY) {
+  // Wayland compositors without zcr_alpha_compositing_v1 (e.g. Hyprland) render
+  // opaque backgrounds; XWayland supports ARGB transparent visuals reliably.
+  app.commandLine.appendSwitch('ozone-platform', 'x11');
+}
 
 const rendererDir = path.join(__dirname, 'renderer', 'dist');
 const bundledAvatarsDir = path.join(rendererDir, 'avatars');

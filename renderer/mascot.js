@@ -27,7 +27,6 @@ camera.lookAt(0, 1.25, 0);
 const renderer = new THREE.WebGLRenderer({
   alpha: true,
   antialias: false,
-  premultipliedAlpha: false,
   powerPreference: 'low-power',
   stencil: false,
   depth: true,
@@ -48,6 +47,13 @@ function resize() {
 }
 resize();
 window.addEventListener('resize', resize);
+
+// Lighting
+const key = new THREE.DirectionalLight(0xffffff, 1.8);
+key.position.set(1, 2, 1.5);
+scene.add(key);
+const fill = new THREE.HemisphereLight(0xffffff, 0x444466, 0.8);
+scene.add(fill);
 
 // ---------- VRM ----------
 const loader = new GLTFLoader();
