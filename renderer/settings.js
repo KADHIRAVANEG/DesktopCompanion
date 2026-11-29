@@ -9,17 +9,17 @@ const els = {
   size: document.getElementById('size'),
   sizeVal: document.getElementById('size-val'),
   ontop: document.getElementById('ontop'),
+  clickthrough: document.getElementById('clickthrough'),
+  autostart: document.getElementById('autostart'),
   fps: document.getElementById('fps'),
   fpsVal: document.getElementById('fps-val'),
   quit: document.getElementById('quit'),
   close: document.getElementById('close'),
 };
 
-let current = {};
 let presets = [];
 
 function paint(s) {
-  current = s;
   els.vrmPath.textContent = s.vrmPath || 'Not chosen';
   const match = presets.find((p) => p.path === s.vrmPath);
   els.preset.value = match ? match.path : '';
@@ -28,6 +28,8 @@ function paint(s) {
   els.size.value = s.windowSize ?? 420;
   els.sizeVal.textContent = els.size.value;
   els.ontop.checked = !!s.alwaysOnTop;
+  els.clickthrough.checked = !!s.clickThrough;
+  els.autostart.checked = !!s.launchAtLogin;
   els.fps.value = s.fpsCap ?? 60;
   els.fpsVal.textContent = els.fps.value;
 }
@@ -48,18 +50,23 @@ els.preset.addEventListener('change', () => {
   if (v) api.setSettings({ vrmPath: v });
 });
 els.pick.addEventListener('click', async () => {
-  const path = await api.pickVrm();
-  if (path) els.vrmPath.textContent = path;
+  const filePath = await api.pickVrm();
+  if (filePath) els.vrmPath.textContent = filePath;
 });
 els.scale.addEventListener('input', () => {
   els.scaleVal.textContent = Number(els.scale.value).toFixed(2);
   api.setSettings({ scale: Number(els.scale.value) });
+});
+els.size.addEventListener('input', () => {
+  els.sizeVal.textContent = els.size.value;
 });
 els.size.addEventListener('change', () => {
   els.sizeVal.textContent = els.size.value;
   api.setSettings({ windowSize: Number(els.size.value) });
 });
 els.ontop.addEventListener('change', () => api.setSettings({ alwaysOnTop: els.ontop.checked }));
+els.clickthrough.addEventListener('change', () => api.setSettings({ clickThrough: els.clickthrough.checked }));
+els.autostart.addEventListener('change', () => api.setSettings({ launchAtLogin: els.autostart.checked }));
 els.fps.addEventListener('input', () => {
   els.fpsVal.textContent = els.fps.value;
   api.setSettings({ fpsCap: Number(els.fps.value) });

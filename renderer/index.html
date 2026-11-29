@@ -2,6 +2,10 @@
 <html>
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self' blob: data:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' blob: data:;"
+    />
     <title>DesktopCompanion</title>
     <style>
       html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; -webkit-user-select: none; user-select: none; }
@@ -14,10 +18,18 @@
       }
       #empty button { margin-top: 12px; padding: 8px 14px; border-radius: 8px; border: 0; background: #4f46e5; color: #fff; font-weight: 600; cursor: pointer; }
       #empty button:hover { background: #6366f1; }
+      #toast {
+        position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 8px 12px;
+        border-radius: 8px; background: rgba(20, 20, 28, 0.9); color: #fca5a5;
+        font-family: system-ui, sans-serif; font-size: 12px; text-align: center;
+        pointer-events: none; opacity: 0; transition: opacity 0.2s ease;
+      }
+      #toast.show { opacity: 1; }
     </style>
   </head>
   <body>
     <div id="root"></div>
+    <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="./mascot.js"></script>
   </body>
 </html>

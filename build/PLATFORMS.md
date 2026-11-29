@@ -48,5 +48,5 @@ Tag push `vX.Y.Z` produces one GitHub Release with:
 - **Tray icon**: macOS expects a small monochrome template image. The current
   `assets/tray.png` fallback works; swap in a `@2x` template PNG later for
   Retina.
-- **Global shortcut**: the `M` hotkey registered in `main.cjs` works on all
-  three platforms.
+- **Global shortcut**: `Ctrl/Cmd+Shift+M` registered in `main.cjs` opens or focuses
+  Settings on all three platforms.

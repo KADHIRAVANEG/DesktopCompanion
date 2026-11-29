@@ -18,11 +18,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: latest
-      - run: bun install --frozen-lockfile
-      - run: bun run electron:package:win
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run electron:package:win
       - name: Zip build
         shell: pwsh
         run: |
@@ -38,11 +39,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: latest
-      - run: bun install --frozen-lockfile
-      - run: bun run electron:package:linux
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run electron:package:linux
       - name: Tar build
         run: |
           cd electron-release
@@ -58,11 +60,12 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-node@v4
         with:
-          bun-version: latest
-      - run: bun install --frozen-lockfile
-      - run: bun run electron:package:mac
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run electron:package:mac
       - name: Zip build
         run: |
           cd electron-release

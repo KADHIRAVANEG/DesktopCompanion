@@ -1,7 +1,6 @@
 import { defineConfig } from 'vite';
 
 // Standalone renderer bundle for the Electron mascot & settings windows.
-// Separate from the TanStack Start app (which is the marketing site).
 export default defineConfig({
   root: __dirname,
   base: './',

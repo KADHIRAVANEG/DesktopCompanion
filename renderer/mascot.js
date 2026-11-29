@@ -4,6 +4,16 @@ import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 
 const api = window.companion;
 const root = document.getElementById('root');
+const toastEl = document.getElementById('toast');
+
+let toastTimer = null;
+function showToast(msg) {
+  if (!toastEl) return;
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 4000);
+}
 
 // ---------- three.js scene ----------
 const scene = new THREE.Scene();
@@ -13,8 +23,7 @@ const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 20);
 camera.position.set(0, 1.35, 2.2);
 camera.lookAt(0, 1.25, 0);
 
-// Low-power renderer: no MSAA (transparent bg makes it near-invisible anyway),
-// capped pixel ratio, low-power GPU hint. Cuts VRAM ~30-50% vs defaults.
+// Low-power renderer: no MSAA, capped pixel ratio, low-power GPU hint.
 const renderer = new THREE.WebGLRenderer({
   alpha: true,
   antialias: false,
@@ -30,7 +39,9 @@ renderer.shadowMap.enabled = false;
 root.appendChild(renderer.domElement);
 
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  if (!w || !h) return;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
@@ -38,26 +49,12 @@ function resize() {
 resize();
 window.addEventListener('resize', resize);
 
-// Pause render loop when window is hidden/minimized → 0% GPU, ~0% CPU.
-let visible = true;
-document.addEventListener('visibilitychange', () => {
-  visible = document.visibilityState === 'visible';
-});
-
-// lighting
-const key = new THREE.DirectionalLight(0xffffff, 1.6);
-key.position.set(1, 2, 1.5);
-scene.add(key);
-const fill = new THREE.HemisphereLight(0xffffff, 0x444466, 0.6);
-scene.add(fill);
-
 // ---------- VRM ----------
 const loader = new GLTFLoader();
 loader.register((parser) => new VRMLoaderPlugin(parser));
 
 let currentVrm = null;
-let mixer = null;
-let idleAction = null;
+let currentVrmPath = null;
 const clock = new THREE.Clock();
 let userScale = 1.0;
 let dragging = false;
@@ -82,18 +79,28 @@ function showEmpty(show) {
   emptyEl.style.display = show ? 'flex' : 'none';
 }
 
-async function loadVrmFromPath(path) {
-  if (!path) return;
-  const dataUrl = await api.readVrmAsDataUrl(path);
-  if (!dataUrl) return;
-  await loadVrmFromUrl(dataUrl);
+async function loadVrmFromPath(filePath) {
+  if (!filePath) return;
+  const bytes = await api.readVrmBytes(filePath);
+  if (!bytes) {
+    showToast('Could not read VRM file.');
+    if (!currentVrm) showEmpty(true);
+    return;
+  }
+  const blob = new Blob([bytes], { type: 'model/gltf-binary' });
+  const url = URL.createObjectURL(blob);
+  try {
+    await loadVrmFromUrl(url, filePath);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
-async function loadVrmFromUrl(url) {
+async function loadVrmFromUrl(url, sourcePath = null) {
   try {
     const gltf = await loader.loadAsync(url);
     const vrm = gltf.userData.vrm;
-    if (!vrm) throw new Error('Not a VRM');
+    if (!vrm) throw new Error('Not a valid VRM file');
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons(gltf.scene);
     VRMUtils.rotateVRM0(vrm);
@@ -103,13 +110,15 @@ async function loadVrmFromUrl(url) {
       VRMUtils.deepDispose(currentVrm.scene);
     }
     currentVrm = vrm;
+    currentVrmPath = sourcePath;
     scene.add(vrm.scene);
     setScale(userScale);
     setupIdle(vrm);
     showEmpty(false);
   } catch (err) {
     console.error('VRM load failed', err);
-    alert('Failed to load VRM: ' + err.message);
+    showToast(`Failed to load VRM: ${err.message}`);
+    if (!currentVrm) showEmpty(true);
   }
 }
 
@@ -118,21 +127,18 @@ function setScale(s) {
   if (currentVrm) currentVrm.scene.scale.setScalar(s);
 }
 
-// Procedural idle: gentle breathing + subtle sway. No VRMA needed.
+// Procedural idle: relaxed A-pose + blink/breathe state.
 function setupIdle(vrm) {
-  // Blink handled in tick.
   vrm._blinkTimer = 2 + Math.random() * 2;
   vrm._breathePhase = 0;
 
-  // Set relaxed A-pose to avoid T-pose
   const humanoid = vrm.humanoid;
   if (humanoid) {
     const leftUpperArm = humanoid.getNormalizedBoneNode('leftUpperArm');
     const rightUpperArm = humanoid.getNormalizedBoneNode('rightUpperArm');
     if (leftUpperArm) leftUpperArm.rotation.z = 1.1;
     if (rightUpperArm) rightUpperArm.rotation.z = -1.1;
-    
-    // Also slightly lower the shoulders for a more relaxed look
+
     const leftShoulder = humanoid.getNormalizedBoneNode('leftShoulder');
     const rightShoulder = humanoid.getNormalizedBoneNode('rightShoulder');
     if (leftShoulder) leftShoulder.rotation.z = 0.2;
@@ -146,8 +152,11 @@ window.addEventListener('mousemove', (e) => {
   mouse.x = e.clientX / window.innerWidth;
   mouse.y = e.clientY / window.innerHeight;
 });
+api.onCursorMove?.(({ nx, ny }) => {
+  mouse.x = nx;
+  mouse.y = ny;
+});
 
-// A world-space target the VRM.lookAt tracks
 const lookTarget = new THREE.Object3D();
 lookTarget.position.set(0, 1.35, 2);
 scene.add(lookTarget);
@@ -172,7 +181,7 @@ window.addEventListener('mouseup', () => {
   dragStart = null;
 });
 
-// Right-click → open settings; escape → hide
+// Right-click -> open settings; Escape -> hide
 renderer.domElement.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   api.openSettings();
@@ -187,31 +196,55 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   const file = e.dataTransfer.files?.[0];
   if (!file) return;
+  const droppedPath = api.getPathForFile(file);
   const buf = await file.arrayBuffer();
-  const blob = new Blob([buf]);
+  const blob = new Blob([buf], { type: 'model/gltf-binary' });
   const url = URL.createObjectURL(blob);
-  await loadVrmFromUrl(url);
-  // Persist path if available (Electron gives .path on File)
-  if (file.path) api.setSettings({ vrmPath: file.path });
-  URL.revokeObjectURL(url);
+  try {
+    await loadVrmFromUrl(url, droppedPath);
+    if (droppedPath) await api.setSettings({ vrmPath: droppedPath });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 });
 
 // ---------- Animation loop ----------
-
-
-// FPS-capped animation loop. Skips work when hidden or when no VRM is loaded.
-let fpsCap = 30;
+let fpsCap = 60;
 let frameInterval = 1000 / fpsCap;
 let lastFrame = 0;
+let rafId = null;
+let visible = document.visibilityState === 'visible';
+
+function startLoop() {
+  if (rafId !== null) return;
+  clock.getDelta();
+  lastFrame = performance.now();
+  rafId = requestAnimationFrame(tick);
+}
+
+function stopLoop() {
+  if (rafId === null) return;
+  cancelAnimationFrame(rafId);
+  rafId = null;
+}
+
+document.addEventListener('visibilitychange', () => {
+  visible = document.visibilityState === 'visible';
+  if (visible) startLoop();
+  else stopLoop();
+});
 
 function tick(now) {
-  requestAnimationFrame(tick);
-  if (!visible) return;
+  if (!visible) {
+    rafId = null;
+    return;
+  }
+  rafId = requestAnimationFrame(tick);
   if (now - lastFrame < frameInterval) return;
   lastFrame = now;
 
-  const dt = clock.getDelta();
-  if (!currentVrm) return; // nothing to draw → skip GPU submit entirely
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (!currentVrm) return;
 
   // Breathing
   currentVrm._breathePhase = (currentVrm._breathePhase || 0) + dt;
@@ -220,16 +253,18 @@ function tick(now) {
   if (chest) chest.rotation.x = breath;
 
   // Subtle head sway toward cursor
+  const clampedX = Math.max(-0.5, Math.min(1.5, mouse.x));
+  const clampedY = Math.max(-0.5, Math.min(1.5, mouse.y));
   const head = currentVrm.humanoid?.getNormalizedBoneNode('head');
   if (head) {
-    const yaw = (mouse.x - 0.5) * 0.5;
-    const pitch = (mouse.y - 0.5) * 0.3;
+    const yaw = (clampedX - 0.5) * 0.45;
+    const pitch = (clampedY - 0.5) * 0.28;
     head.rotation.y = THREE.MathUtils.lerp(head.rotation.y, yaw, 0.15);
     head.rotation.x = THREE.MathUtils.lerp(head.rotation.x, pitch, 0.15);
   }
 
-  lookTarget.position.set((mouse.x - 0.5) * 2, 1.35 - (mouse.y - 0.5) * 1.2, 2);
-  if (currentVrm.lookAt) currentVrm.lookAt.target = camera;
+  lookTarget.position.set((clampedX - 0.5) * 2, 1.35 - (clampedY - 0.5) * 1.2, 2);
+  if (currentVrm.lookAt) currentVrm.lookAt.target = lookTarget;
 
   // Blink
   currentVrm._blinkTimer -= dt;
@@ -247,13 +282,14 @@ function tick(now) {
   currentVrm.update(dt);
   renderer.render(scene, camera);
 }
-requestAnimationFrame(tick);
+
+if (visible) startLoop();
 
 // ---------- Boot ----------
 (async () => {
   const s = await api.getSettings();
   userScale = s.scale ?? 1;
-  fpsCap = Math.max(15, Math.min(60, s.fpsCap ?? 30));
+  fpsCap = Math.max(15, Math.min(120, s.fpsCap ?? 60));
   frameInterval = 1000 / fpsCap;
   if (s.vrmPath) {
     await loadVrmFromPath(s.vrmPath);
@@ -263,10 +299,10 @@ requestAnimationFrame(tick);
   api.onSettingsUpdated(async (next) => {
     if (next.scale !== userScale) setScale(next.scale);
     if (next.fpsCap && next.fpsCap !== fpsCap) {
-      fpsCap = Math.max(15, Math.min(60, next.fpsCap));
+      fpsCap = Math.max(15, Math.min(120, next.fpsCap));
       frameInterval = 1000 / fpsCap;
     }
-    if (next.vrmPath && (!currentVrm || next.vrmPath !== s.vrmPath)) {
+    if (next.vrmPath && next.vrmPath !== currentVrmPath) {
       await loadVrmFromPath(next.vrmPath);
     }
   });
