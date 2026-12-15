@@ -64,6 +64,8 @@ via tray → "Choose VRM…".
 
 ## Contributing
 
+See the [project TODO and roadmap](./TODO.md) for planned animation, movement and system-reaction features. Each feature is built on its own branch when work begins.
+
 Development follows `feature/*` → `develop` → `main`; release tags are created on `main`.
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).

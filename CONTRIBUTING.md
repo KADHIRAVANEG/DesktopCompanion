@@ -37,6 +37,7 @@ DesktopCompanion/
 - `main` contains release-ready code. Release tags belong on this branch.
 - `develop` integrates changes for the next release.
 - Each feature or fix gets its own branch from `develop`: `feature/avatar-controls` or `fix/avatar-loading`.
+- Track planned work in [TODO.md](./TODO.md). Create a separate branch when starting each feature, and update its checklist as part of the implementation after validation.
 - Open pull requests from feature and fix branches into `develop`. Run `npm run check` before merging.
 - Promote `develop` to `main` through a release pull request. Avoid direct feature commits to either shared branch.
 
