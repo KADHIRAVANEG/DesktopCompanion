@@ -86,7 +86,9 @@ function secureWindow(win, page) {
   const id = win.webContents.id;
   trustedPages.set(id, url);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.webContents.on('will-navigate', event => event.preventDefault());
+  for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) win.webContents.on(event, details => details.preventDefault());
+  // Recover special-scheme navigations that Chromium may commit without a cancellable event.
+  win.webContents.on('did-navigate', (_event, destination) => { if (destination !== url) win.loadURL(url); });
   win.webContents.on('will-attach-webview', event => event.preventDefault());
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.on('closed', () => trustedPages.delete(id));

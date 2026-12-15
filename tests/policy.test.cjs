@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { mkdtemp, mkdir, writeFile, symlink, rm } = require('node:fs/promises');
+const { mkdtemp, mkdir, writeFile, symlink, rm, realpath } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { defaults, sanitizePatch, fitBounds } = require('../lib/settings.cjs');
@@ -51,7 +51,7 @@ test('avatar access requires approval and prevents settings-path escalation', as
   const store = createAvatarStore(bundled, path.join(root, 'imports'));
   assert.equal(await store.isAllowed(external), false);
   await assert.rejects(store.read(external), /not selected/);
-  assert.equal(await store.approve(external), external);
+  assert.equal(await store.approve(external), await realpath(external));
   assert.equal(await store.isAllowed(external), true);
   assert.equal((await store.read(external)).length, glb().length);
 });

@@ -40,7 +40,7 @@ async function boot(t) {
     setIgnoreMouseEvents(value) { this.ignoring = value; }
   }
   const app = new EventEmitter();
-  Object.assign(app, { isPackaged: false, requestSingleInstanceLock: () => true, getPath: () => dir, commandLine: { appendSwitch() {} }, whenReady: () => Promise.resolve(), quit() {} });
+  Object.assign(app, { isPackaged: false, setAppUserModelId() {}, requestSingleInstanceLock: () => true, getPath: () => dir, commandLine: { appendSwitch() {} }, whenReady: () => Promise.resolve(), quit() {} });
   const screen = new EventEmitter();
   const display = { id: 1, label: 'Test monitor', workArea: { x: 0, y: 0, width: 1920, height: 1080 } };
   Object.assign(screen, { getAllDisplays: () => [display], getPrimaryDisplay: () => display, getCursorScreenPoint: () => ({ x: 100, y: 100 }) });
@@ -49,14 +49,14 @@ async function boot(t) {
     Tray: class { constructor() { ready = true; } setToolTip() {} on() {} setContextMenu() {} },
     Menu: { buildFromTemplate: items => items },
     ipcMain: { handle: (name, fn) => handlers.set(name, fn), on: (name, fn) => listeners.set(name, fn) },
-    nativeImage: { createFromPath: () => ({ isEmpty: () => false }), createFromDataURL: () => ({}) },
+    nativeImage: { createFromPath: () => ({ isEmpty: () => false, setTemplateImage() {} }), createFromDataURL: () => ({}) },
     dialog: { showErrorBox: (_title, message) => { throw new Error(message); } },
     globalShortcut: { register: shortcut => { if (shortcut === 'Control+Q') return false; registered.add(shortcut); return true; }, unregister: shortcut => registered.delete(shortcut), unregisterAll: () => registered.clear() },
     Notification: class { static isSupported() { return true; } constructor(options) { notifications.push(options); } show() {} },
   };
   const localRequire = createRequire(path.join(root, 'main.cjs'));
   vm.runInNewContext(readFileSync(path.join(root, 'main.cjs'), 'utf8'), {
-    require: name => name === 'electron' ? electron : localRequire(name), __dirname: root,
+    require: name => name === 'electron' ? electron : name === './lib/avatars.cjs' ? { createAvatarStore: (_bundled, imported) => localRequire(name).createAvatarStore(path.join(root, 'renderer/public/avatars'), imported) } : localRequire(name), __dirname: root,
     process: { platform: process.platform, env: {}, exit() {} }, console, queueMicrotask,
     setTimeout: fn => { timers.set(++timerId, fn); return timerId; }, clearTimeout: id => timers.delete(id),
     setInterval: () => ++timerId, clearInterval() {},

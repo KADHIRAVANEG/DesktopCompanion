@@ -34,11 +34,11 @@ test('starts with a working avatar and previews without changing the current sel
 });
 test('applies size, FPS and lock settings, and persists them across a restart', async () => {
   await mascot.evaluate(() => window.companion.setSettings({ windowSize: 500, fpsCap: 120, positionLocked: true }));
-  expect(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())).toEqual([500, 500]);
+  expect(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/index.html')).getSize())).toEqual([500, 500]);
   await expect(settings.locator('#fps-val')).toHaveText('120');
-  const before = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getPosition());
+  const before = await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/index.html')).getPosition());
   await mascot.evaluate(() => window.companion.dragBy(100, 100));
-  expect(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getPosition())).toEqual(before);
+  expect(await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/index.html')).getPosition())).toEqual(before);
   await application.close();
   expect(JSON.parse(await readFile(path.join(userData, 'settings.json'), 'utf8')).fpsCap).toBe(120);
   application = await launch(); mascot = await application.firstWindow();
@@ -59,7 +59,7 @@ test('blocks IPC from unexpected windows and denies navigation', async () => {
     await win.loadURL('about:blank');
     try { await ipcMain.emit('window:hide', { sender: win.webContents, senderFrame: win.webContents.mainFrame }); }
     finally { win.destroy(); }
-    return BrowserWindow.getAllWindows()[0].isVisible();
+    return BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/index.html')).isVisible();
   });
   expect(denied).toBe(true);
   await mascot.evaluate(() => { window.location.href = 'about:blank'; });
@@ -67,8 +67,8 @@ test('blocks IPC from unexpected windows and denies navigation', async () => {
 });
 test('emits explicit hide/show signals and focus controls work in quiet mode', async () => {
   await mascot.evaluate(() => { window.visibilityEvents = []; window.companion.onVisibility(value => window.visibilityEvents.push(value)); window.companion.hideMascot(); });
-  await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(false);
-  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].show());
+  await expect.poll(() => application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/index.html')).isVisible())).toBe(false);
+  await application.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(win => win.webContents.getURL().endsWith('/index.html')).show());
   await expect.poll(() => mascot.evaluate(() => window.visibilityEvents)).toContain(false);
   await settings.locator('#quiet').check();
   await settings.locator('#focus-start').click(); await expect(settings.locator('#timer')).toContainText('Focus');
