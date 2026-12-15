@@ -12,12 +12,14 @@
       #root { width: 100vw; height: 100vh; position: relative; }
       canvas { display: block; background: transparent !important; }
       #empty {
-        position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+        position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
         text-align: center; color: #fff; text-shadow: 0 1px 6px rgba(0,0,0,0.7);
         font-family: system-ui, sans-serif; font-size: 13px; padding: 24px;
       }
       #empty button { margin-top: 12px; padding: 8px 14px; border-radius: 8px; border: 0; background: #4f46e5; color: #fff; font-weight: 600; cursor: pointer; }
       #empty button:hover { background: #6366f1; }
+      [hidden] { display: none !important; }
+      #loading { position:absolute;top:12px;left:12px;padding:8px;background:#191d2b;color:white;border-radius:8px;font:13px system-ui;pointer-events:none; }
       #toast {
         position: absolute; left: 12px; right: 12px; bottom: 12px; padding: 8px 12px;
         border-radius: 8px; background: rgba(20, 20, 28, 0.9); color: #fca5a5;
@@ -29,6 +31,8 @@
   </head>
   <body>
     <div id="root"></div>
+    <div id="empty"><div><div>No avatar loaded.</div><p>Drop a .vrm file here, or</p><button id="empty-pick">Choose VRM…</button></div></div>
+    <div id="loading" role="status" hidden>Loading avatar…</div>
     <div id="toast" role="status" aria-live="polite"></div>
     <script type="module" src="./mascot.js"></script>
   </body>

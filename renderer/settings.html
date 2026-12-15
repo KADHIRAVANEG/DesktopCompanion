@@ -1,82 +1,78 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';"
-    />
-    <title>DesktopCompanion Settings</title>
-    <style>
-      body { margin: 0; font-family: system-ui, sans-serif; background: #0f0f14; color: #f5f5f7; padding: 24px; }
-      h1 { font-size: 18px; margin: 0 0 20px; }
-      .row { display: flex; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid #23232b; }
-      .row label { font-size: 13px; }
-      .row .val { font-size: 12px; color: #9a9aa8; }
-      button { padding: 8px 14px; border-radius: 8px; border: 0; background: #4f46e5; color: #fff; font-weight: 600; cursor: pointer; font-size: 13px; }
-      button.secondary { background: #2a2a35; color: #f5f5f7; }
-      button:hover { background: #6366f1; }
-      input[type=range] { width: 180px; }
-      .footer { display: flex; gap: 8px; justify-content: space-between; align-items: center; margin-top: 20px; }
-      .hint { font-size: 11px; color: #7a7a88; }
-      .path { font-size: 11px; color: #7a7a88; word-break: break-all; max-width: 260px; text-align: right; }
-    </style>
-  </head>
-  <body>
-    <h1>DesktopCompanion Settings</h1>
-    <div class="row">
-      <label for="preset">Preset avatar</label>
-      <select id="preset" style="background:#1a1a22;color:#f5f5f7;border:1px solid #2a2a35;border-radius:6px;padding:6px 8px;font-size:12px;min-width:160px;">
-        <option value="">— Select —</option>
-      </select>
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob:;" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>DesktopCompanion Settings</title>
+  <style>
+    * { box-sizing: border-box; } body { margin: 0; font: 14px system-ui,sans-serif; background: #10121b; color: #edf0fc; padding: 24px; }
+    h1 { margin: 0; font-size: 24px; } h2 { font-size: 16px; margin: 24px 0 12px; } p { line-height: 1.5; }
+    .hint, small { color: #b0b8d1; font-size: 12px; } section { background: #191d2b; padding: 16px; border-radius: 12px; margin-top: 16px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #30374d; }
+    .row:last-child { border-bottom: 0; } .value { min-width: 40px; display: inline-block; text-align: right; }
+    input, select, button { font: inherit; } select,input[type=text],input[type=number] { background: #101420; color: #edf0fc; border: 1px solid #56617e; border-radius: 6px; padding: 7px; max-width: 280px; }
+    input[type=number] { width: 75px; } input[type=range] { width: 160px; } input[type=checkbox] { accent-color: #a59bff; width: 18px; height: 18px; }
+    button { border: 1px solid transparent; border-radius: 7px; background: #ada2ff; color: #161329; padding: 8px 12px; cursor: pointer; font-weight: 600; }
+    button.secondary { background: #30384f; color: #edf0fc; } button:disabled { opacity: .55; cursor: default; }
+    :focus-visible { outline: 3px solid #b7c9ff; outline-offset: 3px; }
+    #cards { display: grid; grid-template-columns: repeat(auto-fill,minmax(120px,1fr)); gap: 8px; max-height: 270px; overflow: auto; padding: 4px; }
+    .avatar-card { display: grid; justify-items: center; gap: 8px; background: #242a3c; color: #edf0fc; font-size: 12px; min-height: 120px; }
+    .avatar-card[aria-pressed=true] { border-color: #b7aaff; background: #393253; } .avatar-card img { width: 80px; height: 80px; object-fit: contain; } .monogram { height: 70px; padding-top: 18px; font-size: 30px; color: #b8aaff; }
+    .preview { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 12px 0; } #preview { width: 100%; height: 240px; background: radial-gradient(ellipse,#39415e,#161b29); border-radius: 10px; }
+    #metadata { overflow-wrap: anywhere; } .buttons { display: flex; gap: 8px; flex-wrap: wrap; } #vrm-path { overflow-wrap: anywhere; }
+    #status { position: sticky; bottom: 8px; background: #252d43; padding: 10px; border-radius: 8px; min-height: 36px; } #status:empty { visibility: hidden; }
+    footer { display:flex; align-items:center; justify-content:space-between; margin-top:24px; gap:12px; } #timer { font-variant-numeric: tabular-nums; font-size:24px; }
+    @media (max-width: 560px) { body { padding: 14px; } .preview { grid-template-columns: 1fr; } .row { flex-wrap: wrap; } }
+  </style>
+</head>
+<body>
+  <h1>Your desktop companion</h1>
+  <p class="hint">Preview an avatar, adjust its behaviour, or settle into a focus session.</p>
+  <section aria-labelledby="avatars-title">
+    <h2 id="avatars-title">Avatars</h2>
+    <div class="row"><label for="preset">Preview avatar</label><select id="preset"><option value="">Choose an avatar</option></select></div>
+    <div id="cards" aria-label="Avatar library"></div>
+    <div class="preview">
+      <canvas id="preview" aria-label="Selected avatar preview" role="img"></canvas>
+      <div><p id="preview-status" role="status">Choose an avatar to preview it.</p><div id="metadata"></div><button id="apply-avatar" disabled>Use this avatar</button></div>
     </div>
-    <div class="row">
-      <label>Custom VRM</label>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <span id="vrm-path" class="path">Not chosen</span>
-        <button id="pick-vrm">Choose…</button>
-      </div>
-    </div>
-    <div class="row">
-      <label for="scale">Scale</label>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <input type="range" id="scale" min="0.4" max="2" step="0.05" />
-        <span id="scale-val" class="val">1.00</span>
-      </div>
-    </div>
-    <div class="row">
-      <label for="size">Window size</label>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <input type="range" id="size" min="240" max="720" step="20" />
-        <span id="size-val" class="val">420</span>
-      </div>
-    </div>
-    <div class="row">
-      <label for="ontop">Always on top</label>
-      <input type="checkbox" id="ontop" />
-    </div>
-    <div class="row">
-      <label for="clickthrough">Click-through (mouse passthrough)</label>
-      <input type="checkbox" id="clickthrough" />
-    </div>
-    <div class="row">
-      <label for="autostart">Launch at login</label>
-      <input type="checkbox" id="autostart" />
-    </div>
-    <div class="row">
-      <label for="fps">FPS cap</label>
-      <div style="display:flex;gap:8px;align-items:center;">
-        <input type="range" id="fps" min="15" max="120" step="5" />
-        <span id="fps-val" class="val">60</span>
-      </div>
-    </div>
-    <div class="footer">
-      <span class="hint">Shortcut: Ctrl/Cmd+Shift+M</span>
-      <div style="display:flex;gap:8px;">
-        <button class="secondary" id="quit">Quit</button>
-        <button id="close">Close</button>
-      </div>
-    </div>
-    <script type="module" src="./settings.js"></script>
-  </body>
+    <div class="buttons"><button id="pick-vrm" class="secondary">Choose custom VRM…</button></div>
+    <p id="vrm-path" class="hint"></p>
+    <small>Models have their own usage terms. Read the metadata before using or sharing them.</small>
+  </section>
+  <section aria-labelledby="display-title">
+    <h2 id="display-title">Display and controls</h2>
+    <div class="row"><label for="scale">Scale</label><div><input type="range" id="scale" min="0.4" max="2" step="0.05"><output id="scale-val" class="value" for="scale">1.00</output></div></div>
+    <div class="row"><label for="size">Window size</label><div><input type="range" id="size" min="240" max="720" step="20"><output id="size-val" class="value" for="size">420</output></div></div>
+    <div class="row"><label for="fps">FPS cap</label><div><input type="range" id="fps" min="15" max="120" step="5"><output id="fps-val" class="value" for="fps">60</output></div></div>
+    <div class="row"><label for="ontop">Always on top</label><input type="checkbox" id="ontop"></div>
+    <div class="row"><label for="passthrough">Click through empty areas</label><input type="checkbox" id="passthrough"></div>
+    <div class="row"><label for="clickthrough">Ignore all mouse input</label><input type="checkbox" id="clickthrough"></div>
+    <div class="row"><label for="locked">Lock position</label><input type="checkbox" id="locked"></div>
+    <div class="row"><label for="tracking">Follow desktop cursor</label><input type="checkbox" id="tracking"></div>
+    <div class="row"><label for="monitor">Move to monitor</label><div><select id="monitor"></select> <button id="reset" class="secondary">Reset position</button></div></div>
+    <div class="row"><label for="shortcut">Settings shortcut</label><div><input type="text" id="shortcut" aria-describedby="shortcut-hint"> <button id="save-shortcut" class="secondary">Save</button></div></div>
+    <p id="shortcut-hint" class="hint">Use modifiers, for example Control+Shift+M. The tray can always open Settings.</p>
+    <div class="row"><label for="autostart">Launch at login</label><input type="checkbox" id="autostart" aria-describedby="autostart-hint"></div>
+    <p id="autostart-hint" class="hint"></p>
+  </section>
+  <section aria-labelledby="behaviour-title">
+    <h2 id="behaviour-title">Behaviour</h2>
+    <div class="row"><label for="behaviour">Pose and animation</label><select id="behaviour"><option value="idle">Idle · occasional waves</option><option value="wave">Wave</option><option value="sit">Sit</option><option value="sleep">Sleep</option><option value="happy">Happy</option></select></div>
+    <div class="row"><label for="quiet">Quiet mode · no reminders or surprise waves</label><input type="checkbox" id="quiet"></div>
+    <p class="hint">Click the avatar for a happy reaction. Poses are procedural and may vary between models.</p>
+  </section>
+  <section aria-labelledby="focus-title">
+    <h2 id="focus-title">Focus companion</h2>
+    <div class="row"><label for="focus-minutes">Focus minutes</label><input type="number" id="focus-minutes" min="1" max="180"></div>
+    <div class="row"><label for="break-minutes">Break minutes</label><input type="number" id="break-minutes" min="1" max="60"></div>
+    <p id="timer" role="timer">Ready</p>
+    <div class="buttons"><button id="focus-start">Start focus</button><button id="focus-pause" class="secondary" disabled>Pause / Resume</button><button id="focus-stop" class="secondary" disabled>Stop</button></div>
+    <p class="hint">Alternates focus and break sessions until stopped. Quiet mode silences reminders. Duration changes apply to the next session.</p>
+  </section>
+  <footer><span class="hint" id="active-shortcut"></span><div class="buttons"><button id="quit" class="secondary">Quit</button><button id="close">Close</button></div></footer>
+  <p id="status" role="status" aria-live="polite"></p>
+  <script type="module" src="./settings.js"></script>
+</body>
 </html>
