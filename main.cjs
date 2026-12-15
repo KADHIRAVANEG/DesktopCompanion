@@ -63,7 +63,12 @@ function defaultAvatarPath() {
 function loadSettings() {
   try {
     const raw = fs.readFileSync(settingsPath, 'utf-8');
-    return { ...defaultSettings, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    const clean = sanitizePatch(parsed);
+    return { ...defaultSettings, ...clean,
+      windowX: Number.isFinite(parsed?.windowX) ? Math.round(parsed.windowX) : null,
+      windowY: Number.isFinite(parsed?.windowY) ? Math.round(parsed.windowY) : null,
+    };
   } catch {
     return { ...defaultSettings };
   }
@@ -346,7 +351,8 @@ ipcMain.handle('vrm:readBytes', async (_e, filePath) => {
   }
 });
 
-ipcMain.on('window:drag', (_e, { dx, dy }) => {
+ipcMain.on('window:drag', (_e, payload) => {
+  const { dx, dy } = payload || {};
   if (!mascotWindow || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
   const [x, y] = mascotWindow.getPosition();
   mascotWindow.setPosition(Math.round(x + dx), Math.round(y + dy));

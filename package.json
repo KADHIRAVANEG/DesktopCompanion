@@ -1,8 +1,8 @@
 {
   "name": "desktopcompanion",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": false,
-  "description": "Open-source desktop mate (VRM mascot) — transparent, always-on-top, fully customizable. Built with Electron + three-vrm.",
+  "description": "Open-source desktop mate (VRM mascot) \u2014 transparent, always-on-top, fully customizable. Built with Electron + three-vrm.",
   "license": "MIT",
   "main": "main.cjs",
   "type": "commonjs",
@@ -12,7 +12,8 @@
     "start": "npm run renderer:build && electron .",
     "electron:package:win": "npm run renderer:build && electron-packager . DesktopCompanion --platform=win32 --arch=x64 --out=electron-release --overwrite --asar --prune=true --ignore='^/\\.github' --ignore='^/build' --ignore='^/electron-release' --ignore='\\.md$' --ignore='\\.map$'",
     "electron:package:linux": "npm run renderer:build && electron-packager . DesktopCompanion --platform=linux --arch=x64 --out=electron-release --overwrite --asar --prune=true --ignore='^/\\.github' --ignore='^/build' --ignore='^/electron-release' --ignore='\\.md$' --ignore='\\.map$'",
-    "electron:package:mac": "npm run renderer:build && electron-packager . DesktopCompanion --platform=darwin --arch=universal --out=electron-release --overwrite --asar --prune=true --ignore='^/\\.github' --ignore='^/build' --ignore='^/electron-release' --ignore='\\.md$' --ignore='\\.map$'"
+    "electron:package:mac": "npm run renderer:build && electron-packager . DesktopCompanion --platform=darwin --arch=universal --out=electron-release --overwrite --asar --prune=true --ignore='^/\\.github' --ignore='^/build' --ignore='^/electron-release' --ignore='\\.md$' --ignore='\\.map$'",
+    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer/mascot.js && node --check renderer/settings.js && npm run renderer:build"
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.5.5",
@@ -22,5 +23,8 @@
     "@electron/packager": "^20.0.3",
     "electron": "^43.4.1",
     "vite": "^8.0.16"
+  },
+  "engines": {
+    "node": ">=22.12.0"
   }
 }

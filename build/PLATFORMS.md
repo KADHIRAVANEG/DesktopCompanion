@@ -6,13 +6,13 @@ platform — no external downloads.
 
 ## Local build commands
 
-Run from the repo root after `bun install` (or `npm install`):
+Run from the repo root after `npm ci` with Node.js 22.12 or newer:
 
 | Platform | Command | Output folder |
 | --- | --- | --- |
-| Windows x64 | `bun run electron:package:win` | `electron-release/DesktopCompanion-win32-x64/` |
-| Linux x64 | `bun run electron:package:linux` | `electron-release/DesktopCompanion-linux-x64/` |
-| macOS (Intel + Apple Silicon) | `bun run electron:package:mac` | `electron-release/DesktopCompanion-darwin-universal/` |
+| Windows x64 | `npm run electron:package:win` | `electron-release/DesktopCompanion-win32-x64/` |
+| Linux x64 | `npm run electron:package:linux` | `electron-release/DesktopCompanion-linux-x64/` |
+| macOS (Intel + Apple Silicon) | `npm run electron:package:mac` | `electron-release/DesktopCompanion-darwin-universal/` |
 
 Launch:
 - **Windows**: `DesktopCompanion.exe`
@@ -21,7 +21,7 @@ Launch:
 
 ## Cross-compiling
 
-`@electron/packager` cross-compiles from any host, but for smooth results:
+Cross-platform packaging has host limitations; use native runners for release builds:
 - Build the Windows target on Windows (correct icon embedding, code signing later).
 - Build the macOS target on macOS (required for future notarization / `.dmg`).
 - Linux builds from anywhere.
@@ -44,7 +44,7 @@ Tag push `vX.Y.Z` produces one GitHub Release with:
   Gatekeeper will warn on first launch until the app is code-signed — users can
   right-click → Open to bypass.
 - **Linux transparency**: requires a compositor (GNOME/KDE default, some tiling
-  WMs need `picom` or similar). The app includes `--enable-transparent-visuals` to ensure proper alpha blending. Without a compositor, the mascot renders on a solid background.
+  WMs need `picom` or similar). The app enables transparent visuals and selects X11 when `DISPLAY` is available, including XWayland sessions. Ensure XWayland is installed when using a Wayland desktop. Without a compositor, the mascot renders on a solid background.
 - **Tray icon**: macOS expects a small monochrome template image. The current
   `assets/tray.png` fallback works; swap in a `@2x` template PNG later for
   Retina.

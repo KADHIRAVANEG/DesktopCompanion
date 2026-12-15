@@ -17,7 +17,7 @@ Users can also load their own `.vrm` file from Settings or simply drag and drop 
 
 ## Download
 
-Grab the latest build from [Releases](../../releases):
+Grab the latest build from [Releases](https://github.com/KADHIRAVANEG/DesktopCompanion/releases):
 
 - **Windows** — `DesktopCompanion-win32-x64.zip`
 - **Linux** — `DesktopCompanion-linux-x64.tar.gz`
@@ -28,9 +28,12 @@ Grab the latest build from [Releases](../../releases):
 ## Build from source
 
 ```bash
-bun install                        # or: npm install
-bun run electron:package:win       # or :linux / :mac
+npm ci
+npm start                         # build and launch locally
+npm run electron:package:win       # or :linux / :mac
 ```
+
+Use Node.js 22.12 or newer and npm. Run packaging on the target operating system; macOS universal builds require macOS.
 
 Output lands in `electron-release/DesktopCompanion-<platform>-<arch>/`.
 See [`build/PLATFORMS.md`](./build/PLATFORMS.md) for per-OS notes.
@@ -57,3 +60,11 @@ via tray → "Choose VRM…".
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 Security issues: [SECURITY.md](./SECURITY.md).
+
+## Controls and troubleshooting
+
+Drag the avatar to move it; right-click to open Settings. `Ctrl/Cmd+Shift+M` also opens Settings, including when click-through is enabled. Escape hides the mascot; use the tray to show it again or quit. Settings control scale, window size, FPS, always-on-top, and mouse passthrough. Launch at login depends on platform support in packaged builds.
+
+On Linux, transparency needs a compositor. When `DISPLAY` is available the app uses X11/XWayland; install XWayland for Wayland desktops. If an avatar fails to load, choose another preset or a valid `.vrm` file.
+
+See [CHANGELOG.md](./CHANGELOG.md) for release changes and [build/PLATFORMS.md](./build/PLATFORMS.md) for packaging details.

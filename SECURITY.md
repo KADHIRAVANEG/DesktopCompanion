@@ -34,7 +34,6 @@ a fix or mitigation within **30 days** for confirmed high-severity issues.
 In-scope:
 
 - The Electron app (`DesktopCompanion/`) — main process, preload, renderer
-- The marketing landing site (`src/`)
 - Build & release workflows (`.github/workflows/`)
 
 Out-of-scope:

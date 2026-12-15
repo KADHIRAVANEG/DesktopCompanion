@@ -61,6 +61,7 @@ loader.register((parser) => new VRMLoaderPlugin(parser));
 
 let currentVrm = null;
 let currentVrmPath = null;
+let loadSequence = 0;
 const clock = new THREE.Clock();
 let userScale = 1.0;
 let dragging = false;
@@ -87,7 +88,9 @@ function showEmpty(show) {
 
 async function loadVrmFromPath(filePath) {
   if (!filePath) return;
+  const sequence = ++loadSequence;
   const bytes = await api.readVrmBytes(filePath);
+  if (sequence !== loadSequence) return false;
   if (!bytes) {
     showToast('Could not read VRM file.');
     if (!currentVrm) showEmpty(true);
@@ -96,17 +99,21 @@ async function loadVrmFromPath(filePath) {
   const blob = new Blob([bytes], { type: 'model/gltf-binary' });
   const url = URL.createObjectURL(blob);
   try {
-    await loadVrmFromUrl(url, filePath);
+    return await loadVrmFromUrl(url, filePath, sequence);
   } finally {
     URL.revokeObjectURL(url);
   }
 }
 
-async function loadVrmFromUrl(url, sourcePath = null) {
+async function loadVrmFromUrl(url, sourcePath = null, sequence = ++loadSequence) {
   try {
     const gltf = await loader.loadAsync(url);
     const vrm = gltf.userData.vrm;
     if (!vrm) throw new Error('Not a valid VRM file');
+    if (sequence !== loadSequence) {
+      VRMUtils.deepDispose(vrm.scene);
+      return false;
+    }
     VRMUtils.removeUnnecessaryVertices(gltf.scene);
     VRMUtils.combineSkeletons(gltf.scene);
     VRMUtils.rotateVRM0(vrm);
@@ -121,10 +128,13 @@ async function loadVrmFromUrl(url, sourcePath = null) {
     setScale(userScale);
     setupIdle(vrm);
     showEmpty(false);
+    return true;
   } catch (err) {
+    if (sequence !== loadSequence) return false;
     console.error('VRM load failed', err);
     showToast(`Failed to load VRM: ${err.message}`);
     if (!currentVrm) showEmpty(true);
+    return false;
   }
 }
 
@@ -202,13 +212,18 @@ window.addEventListener('drop', async (e) => {
   e.preventDefault();
   const file = e.dataTransfer.files?.[0];
   if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.vrm')) {
+    showToast('Please drop a .vrm file.');
+    return;
+  }
+  const sequence = ++loadSequence;
   const droppedPath = api.getPathForFile(file);
   const buf = await file.arrayBuffer();
   const blob = new Blob([buf], { type: 'model/gltf-binary' });
   const url = URL.createObjectURL(blob);
   try {
-    await loadVrmFromUrl(url, droppedPath);
-    if (droppedPath) await api.setSettings({ vrmPath: droppedPath });
+    const loaded = await loadVrmFromUrl(url, droppedPath, sequence);
+    if (loaded && droppedPath) await api.setSettings({ vrmPath: droppedPath });
   } finally {
     URL.revokeObjectURL(url);
   }

@@ -5,11 +5,12 @@ Thanks for helping build an open desktop mate! 💙
 ## Quick start
 
 ```bash
-git clone https://github.com/OWNER/DesktopCompanion.git
+git clone https://github.com/KADHIRAVANEG/DesktopCompanion.git
 cd DesktopCompanion
-bun install                       # or: npm install
-bun run renderer:build
-bun run electron:package:win      # or :linux / :mac
+npm ci
+npm run check
+npm start
+npm run electron:package:win      # or :linux / :mac
 ```
 
 Output goes to `electron-release/DesktopCompanion-<platform>-<arch>/`.
@@ -42,9 +43,11 @@ DesktopCompanion/
 
 Releases are automated by `.github/workflows/release.yml`:
 
-1. Bump the version in `package.json`.
-2. Tag the commit: `git tag v0.2.0 && git push --tags`.
-3. GitHub Actions builds Windows, Linux, and macOS artifacts and publishes a Release.
+1. Run `npm ci` and `npm run renderer:build`; check the app on the target platforms.
+2. Run `npm version patch --no-git-tag-version` to update `package.json` and `package-lock.json`, and update the changelog.
+3. Commit the release changes, then tag that commit with the matching version (for example, `git tag v0.1.1`).
+4. Push the commit and its specific tag (`git push origin v0.1.1`). GitHub Actions builds Windows, Linux, and macOS artifacts and publishes a Release.
+5. Verify that all three archives are attached to the release.
 
 For a dry run without publishing, use the **Run workflow** button on the Actions tab.
 
