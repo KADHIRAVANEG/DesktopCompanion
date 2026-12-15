@@ -58,6 +58,8 @@ via tray → "Choose VRM…".
 
 ## Contributing
 
+Development follows `feature/*` → `develop` → `main`; release tags are created on `main`.
+
 See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md).
 Security issues: [SECURITY.md](./SECURITY.md).
 
