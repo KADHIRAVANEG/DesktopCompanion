@@ -13,7 +13,8 @@
     "electron:package:win": "npm run renderer:build && electron-packager . DesktopCompanion --platform=win32 --arch=x64 --out=electron-release --overwrite --asar --prune=true --ignore='^/\\.github' --ignore='^/build' --ignore='^/electron-release' --ignore='\\.md$' --ignore='\\.map$'",
     "electron:package:linux": "npm run renderer:build && electron-packager . DesktopCompanion --platform=linux --arch=x64 --out=electron-release --overwrite --asar --prune=true --ignore='^/\\.github' --ignore='^/build' --ignore='^/electron-release' --ignore='\\.md$' --ignore='\\.map$'",
     "electron:package:mac": "npm run renderer:build && electron-packager . DesktopCompanion --platform=darwin --arch=universal --out=electron-release --overwrite --asar --prune=true --ignore='^/\\.github' --ignore='^/build' --ignore='^/electron-release' --ignore='\\.md$' --ignore='\\.map$'",
-    "check": "node --check main.cjs && node --check preload.cjs && node --check renderer/mascot.js && node --check renderer/settings.js && npm run renderer:build"
+    "check": "npm test && node --check main.cjs && node --check preload.cjs && node --check renderer/mascot.js && node --check renderer/settings.js && npm run renderer:build",
+    "test": "node --test tests/*.test.cjs"
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.5.5",

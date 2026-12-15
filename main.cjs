@@ -415,6 +415,5 @@ app.on('will-quit', () => {
   }
 });
 
-app.on('window-all-closed', (e) => {
-  e.preventDefault?.();
-});
+// Keep the tray app alive after its windows close. This event has no arguments.
+app.on('window-all-closed', () => {});
