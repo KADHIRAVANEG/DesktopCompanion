@@ -1,419 +1,294 @@
-// Electron main process for DesktopCompanion.
-// Transparent, frameless, always-on-top mascot window + tray + settings.
-const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, screen, globalShortcut, nativeImage } = require('electron');
+const { app, BrowserWindow, Tray, Menu, ipcMain, dialog, screen, globalShortcut, nativeImage, Notification } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const fsp = require('node:fs/promises');
+const { pathToFileURL } = require('node:url');
+const { defaults, sanitizePatch, fitBounds } = require('./lib/settings.cjs');
+const { createAvatarStore } = require('./lib/avatars.cjs');
+const { FocusTimer } = require('./lib/focus.cjs');
 
 const isDev = !app.isPackaged;
-
-// Ensure only one instance runs at a time.
-if (!app.requestSingleInstanceLock()) {
-  app.quit();
-  process.exit(0);
-}
-
-// ---- Low-power hardening (must run before app.whenReady) ----
-// Reduce background CPU/GPU + memory usage.
-app.commandLine.appendSwitch('disable-features', 'HardwareMediaKeyHandling,MediaSessionService,CalculateNativeWinOcclusion');
-app.commandLine.appendSwitch('disable-renderer-backgrounding');
-app.commandLine.appendSwitch('disable-background-timer-throttling');
+if (isDev && process.env.DESKTOP_COMPANION_TEST_USER_DATA) app.setPath('userData', process.env.DESKTOP_COMPANION_TEST_USER_DATA);
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 if (process.platform === 'win32') app.setAppUserModelId('dev.desktopcompanion');
-
-// Linux transparency support
 app.commandLine.appendSwitch('enable-transparent-visuals');
-if (process.platform === 'linux' && process.env.DISPLAY) {
-  // Wayland compositors without zcr_alpha_compositing_v1 (e.g. Hyprland) render
-  // opaque backgrounds; XWayland supports ARGB transparent visuals reliably.
-  app.commandLine.appendSwitch('ozone-platform', 'x11');
-}
+if (process.platform === 'linux' && process.env.DISPLAY) app.commandLine.appendSwitch('ozone-platform', 'x11');
 
 const rendererDir = path.join(__dirname, 'renderer', 'dist');
-const bundledAvatarsDir = path.join(rendererDir, 'avatars');
 const userDataDir = app.getPath('userData');
 const settingsPath = path.join(userDataDir, 'settings.json');
+const avatars = createAvatarStore(path.join(rendererDir, 'avatars'), path.join(userDataDir, 'avatars'));
+const focus = new FocusTimer();
+const canAutostart = app.isPackaged && ['win32', 'darwin'].includes(process.platform);
+let settings = { ...defaults };
+let mascotWindow, settingsWindow, tray, saveTimer, cursorTimer, focusTimer;
+let writeQueue = Promise.resolve();
+let quitting = false;
+let activeShortcut = null;
+let ignoringMouse = false;
+let avatarCatalog = [];
+const trustedPages = new Map();
 
-const defaultSettings = {
-  vrmPath: null,
-  scale: 1.0,
-  alwaysOnTop: true,
-  fpsCap: 60,
-  windowX: null,
-  windowY: null,
-  windowSize: 420,
-  clickThrough: false,
-  launchAtLogin: false,
-};
-
-let settings = { ...defaultSettings };
-let mascotWindow = null;
-let settingsWindow = null;
-let tray = null;
-let saveTimer = null;
-let cursorTimer = null;
-
-function defaultAvatarPath() {
+function scheduleSave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => { saveTimer = null; persistSettings(); }, 300);
+}
+function persistSettings() {
+  const contents = JSON.stringify(settings, null, 2);
+  writeQueue = writeQueue.then(async () => {
+    await fsp.mkdir(userDataDir, { recursive: true });
+    const temporary = `${settingsPath}.tmp`;
+    await fsp.writeFile(temporary, contents, { mode: 0o600 });
+    await fsp.rename(temporary, settingsPath);
+  }).catch(error => console.error('Failed to save settings:', error));
+  return writeQueue;
+}
+async function loadSettings() {
   try {
-    const first = fs.readdirSync(bundledAvatarsDir).find((f) => f.toLowerCase().endsWith('.vrm'));
-    return first ? path.join(bundledAvatarsDir, first) : null;
-  } catch {
-    return null;
-  }
+    const parsed = JSON.parse(await fsp.readFile(settingsPath, 'utf8'));
+    // A bad field should not discard unrelated preferences.
+    for (const [key, value] of Object.entries(parsed || {})) {
+      try { Object.assign(settings, sanitizePatch({ [key]: value })); } catch { /* use the default */ }
+    }
+    settings.windowX = Number.isFinite(parsed.windowX) ? Math.round(parsed.windowX) : null;
+    settings.windowY = Number.isFinite(parsed.windowY) ? Math.round(parsed.windowY) : null;
+    if (settings.vrmPath) {
+      try { settings.vrmPath = await avatars.approve(settings.vrmPath); } catch { settings.vrmPath = null; }
+    }
+  } catch { /* first start or damaged settings */ }
 }
-
-function loadSettings() {
-  try {
-    const raw = fs.readFileSync(settingsPath, 'utf-8');
-    const parsed = JSON.parse(raw);
-    const clean = sanitizePatch(parsed);
-    return { ...defaultSettings, ...clean,
-      windowX: Number.isFinite(parsed?.windowX) ? Math.round(parsed.windowX) : null,
-      windowY: Number.isFinite(parsed?.windowY) ? Math.round(parsed.windowY) : null,
-    };
-  } catch {
-    return { ...defaultSettings };
-  }
+function send(channel, value, windows = BrowserWindow.getAllWindows()) {
+  for (const win of windows) if (win && !win.isDestroyed()) win.webContents.send(channel, value);
 }
-
-function saveSettingsNow(s = settings) {
-  try {
-    fs.mkdirSync(userDataDir, { recursive: true });
-    fs.writeFileSync(settingsPath, JSON.stringify(s, null, 2));
-  } catch (err) {
-    console.error('Failed to save settings', err);
-  }
+function visibility() {
+  return !!mascotWindow && !mascotWindow.isDestroyed() && mascotWindow.isVisible() && !mascotWindow.isMinimized();
 }
-
-function scheduleSaveSettings() {
-  if (saveTimer) clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    saveTimer = null;
-    saveSettingsNow();
-  }, 300);
+function setIgnoring(ignore) {
+  ignore = Boolean(ignore);
+  if (!mascotWindow || ignore === ignoringMouse) return;
+  mascotWindow.setIgnoreMouseEvents(ignore, { forward: true });
+  ignoringMouse = ignore;
 }
-
-function clampNumber(val, min, max, fallback) {
-  const n = Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(min, Math.min(max, n));
+function trusted(event, mascotOnly = false) {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || (mascotOnly && win !== mascotWindow) || event.senderFrame !== event.sender.mainFrame || event.senderFrame.url !== trustedPages.get(event.sender.id)) throw new Error('Untrusted IPC sender');
 }
-
-function sanitizePatch(patch) {
-  if (!patch || typeof patch !== 'object') return {};
-  const next = {};
-  if ('vrmPath' in patch && (patch.vrmPath === null || typeof patch.vrmPath === 'string')) {
-    next.vrmPath = patch.vrmPath;
-  }
-  if ('scale' in patch) {
-    next.scale = clampNumber(patch.scale, 0.4, 2.0, settings.scale);
-  }
-  if ('fpsCap' in patch) {
-    next.fpsCap = Math.round(clampNumber(patch.fpsCap, 15, 120, settings.fpsCap));
-  }
-  if ('windowSize' in patch) {
-    next.windowSize = Math.round(clampNumber(patch.windowSize, 240, 720, settings.windowSize));
-  }
-  if ('alwaysOnTop' in patch) {
-    next.alwaysOnTop = Boolean(patch.alwaysOnTop);
-  }
-  if ('clickThrough' in patch) {
-    next.clickThrough = Boolean(patch.clickThrough);
-  }
-  if ('launchAtLogin' in patch) {
-    next.launchAtLogin = Boolean(patch.launchAtLogin);
-  }
-  return next;
+function handle(channel, fn) {
+  ipcMain.handle(channel, async (event, ...args) => { trusted(event); return fn(...args); });
 }
-
-function isPositionOnAnyDisplay(x, y, size) {
-  const displays = screen.getAllDisplays();
-  return displays.some((d) => {
-    const area = d.workArea;
-    const overlapX = Math.min(x + size, area.x + area.width) - Math.max(x, area.x);
-    const overlapY = Math.min(y + size, area.y + area.height) - Math.max(y, area.y);
-    return overlapX >= 60 && overlapY >= 60;
+function on(channel, fn, mascotOnly = false) {
+  ipcMain.on(channel, (event, ...args) => {
+    try { trusted(event, mascotOnly); fn(...args); } catch (error) { console.warn(`${channel}: ${error.message}`); }
   });
 }
-
-function createMascotWindow() {
-  const size = clampNumber(settings.windowSize, 240, 720, 420);
+function secureWindow(win, page) {
+  const url = isDev && process.env.RENDERER_URL ? new URL(page, process.env.RENDERER_URL).href : pathToFileURL(path.join(rendererDir, page)).href;
+  const id = win.webContents.id;
+  trustedPages.set(id, url);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  for (const event of ['will-navigate', 'will-frame-navigate', 'will-redirect']) win.webContents.on(event, details => details.preventDefault());
+  // Recover special-scheme navigations that Chromium may commit without a cancellable event.
+  win.webContents.on('did-navigate', (_event, destination) => { if (destination !== url) win.loadURL(url); });
+  win.webContents.on('will-attach-webview', event => event.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
+  win.on('closed', () => trustedPages.delete(id));
+  win.webContents.on('did-finish-load', () => {
+    send('settings:updated', settings, [win]);
+    send('window:visibility', visibility(), [win]);
+    send('focus:updated', focus.snapshot(), [win]);
+  });
+  win.loadURL(url);
+}
+function safeBounds(preferredId, reset = false) {
   const primary = screen.getPrimaryDisplay();
-  let x = settings.windowX;
-  let y = settings.windowY;
-
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !isPositionOnAnyDisplay(x, y, size)) {
-    x = primary.workArea.x + primary.workArea.width - size - 40;
-    y = primary.workArea.y + primary.workArea.height - size - 40;
-  }
-
+  const display = screen.getAllDisplays().find(d => d.id === preferredId) || primary;
+  const size = settings.windowSize;
+  const current = mascotWindow?.getBounds();
+  return fitBounds({
+    x: reset ? display.workArea.x + display.workArea.width - size - 40 : current?.x ?? settings.windowX ?? display.workArea.x + display.workArea.width - size - 40,
+    y: reset ? display.workArea.y + display.workArea.height - size - 40 : current?.y ?? settings.windowY ?? display.workArea.y + display.workArea.height - size - 40,
+    width: size, height: size,
+  }, screen.getAllDisplays(), preferredId);
+}
+function recoverPosition(preferredId, reset = false) {
+  if (!mascotWindow) return;
+  mascotWindow.setBounds(safeBounds(preferredId, reset));
+  const bounds = mascotWindow.getBounds();
+  settings.windowX = bounds.x; settings.windowY = bounds.y;
+  scheduleSave();
+}
+function createMascotWindow() {
+  ignoringMouse = false;
   mascotWindow = new BrowserWindow({
-    width: size,
-    height: size,
-    x,
-    y,
-    transparent: true,
-    frame: false,
-    resizable: false,
-    hasShadow: false,
-    alwaysOnTop: settings.alwaysOnTop,
-    skipTaskbar: true,
-    backgroundColor: '#00000000',
-    focusable: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      backgroundThrottling: false,
-      devTools: isDev,
-      spellcheck: false,
-      webgl: true,
-      autoplayPolicy: 'document-user-activation-required',
-    },
+    ...safeBounds(), transparent: true, frame: false, resizable: false, hasShadow: false,
+    alwaysOnTop: settings.alwaysOnTop, skipTaskbar: true, backgroundColor: '#00000000',
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: true, devTools: isDev, spellcheck: false, webgl: true },
   });
-
-  if (settings.alwaysOnTop) {
-    mascotWindow.setAlwaysOnTop(true, 'screen-saver');
-  }
-  if (settings.clickThrough) {
-    mascotWindow.setIgnoreMouseEvents(true, { forward: true });
-  }
-
-  const indexHtml = path.join(rendererDir, 'index.html');
-  if (isDev && process.env.RENDERER_URL) {
-    mascotWindow.loadURL(process.env.RENDERER_URL);
-  } else {
-    mascotWindow.loadFile(indexHtml);
-  }
-
+  if (settings.alwaysOnTop) mascotWindow.setAlwaysOnTop(true, 'floating');
+  setIgnoring(settings.clickThrough);
+  for (const event of ['show', 'hide', 'minimize', 'restore']) mascotWindow.on(event, () => {
+    send('window:visibility', visibility(), [mascotWindow]);
+    updateCursorPolling();
+  });
   mascotWindow.on('moved', () => {
     if (!mascotWindow) return;
-    const [wx, wy] = mascotWindow.getPosition();
-    settings.windowX = wx;
-    settings.windowY = wy;
-    scheduleSaveSettings();
+    const bounds = mascotWindow.getBounds();
+    settings.windowX = bounds.x; settings.windowY = bounds.y;
+    scheduleSave();
   });
-
-  mascotWindow.on('closed', () => {
-    mascotWindow = null;
-  });
+  mascotWindow.on('closed', () => { mascotWindow = null; updateCursorPolling(); });
+  secureWindow(mascotWindow, 'index.html');
 }
-
 function createSettingsWindow() {
-  if (settingsWindow) {
-    settingsWindow.focus();
-    return;
-  }
+  if (settingsWindow) { settingsWindow.show(); settingsWindow.focus(); return; }
   settingsWindow = new BrowserWindow({
-    width: 480,
-    height: 600,
-    resizable: false,
-    autoHideMenuBar: true,
-    title: 'DesktopCompanion Settings',
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.cjs'),
-      contextIsolation: true,
-      nodeIntegration: false,
-      sandbox: true,
-      devTools: isDev,
-      spellcheck: false,
-    },
+    width: 720, height: 820, minWidth: 540, minHeight: 500, autoHideMenuBar: true, title: 'DesktopCompanion Settings',
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, devTools: isDev, spellcheck: false },
   });
-  settingsWindow.loadFile(path.join(rendererDir, 'settings.html'));
-  settingsWindow.on('closed', () => {
-    settingsWindow = null;
-  });
+  settingsWindow.on('closed', () => { settingsWindow = null; });
+  secureWindow(settingsWindow, 'settings.html');
 }
-
-function updateTrayMenu() {
+function showMascot() { if (!mascotWindow) createMascotWindow(); mascotWindow.show(); recoverPosition(); }
+function toggleMascot() { if (visibility()) mascotWindow.hide(); else showMascot(); }
+function updateTray() {
   if (!tray) return;
-  const menu = Menu.buildFromTemplate([
-    {
-      label: 'Show / Hide',
-      click: () => mascotWindow && (mascotWindow.isVisible() ? mascotWindow.hide() : mascotWindow.show()),
-    },
-    {
-      label: 'Click-through',
-      type: 'checkbox',
-      checked: !!settings.clickThrough,
-      click: (item) => applySettingsPatch({ clickThrough: item.checked }),
-    },
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show / Hide', click: toggleMascot },
     { label: 'Settings…', click: createSettingsWindow },
-    { label: 'Choose VRM…', click: pickVrm },
+    { label: 'Choose VRM…', click: () => pickVrm().catch(showError) },
+    { label: 'Ignore all mouse input', type: 'checkbox', checked: settings.clickThrough, click: item => applySettings({ clickThrough: item.checked }).catch(showError) },
+    { label: 'Lock position', type: 'checkbox', checked: settings.positionLocked, click: item => applySettings({ positionLocked: item.checked }).catch(showError) },
+    { label: 'Reset position', click: () => { showMascot(); recoverPosition(screen.getPrimaryDisplay().id, true); } },
+    { label: 'Move to monitor', submenu: screen.getAllDisplays().map((d, i) => ({ label: d.label || `Monitor ${i + 1}`, click: () => recoverPosition(d.id, true) })) },
     { type: 'separator' },
-    { label: 'Quit', click: () => app.quit() },
-  ]);
-  tray.setContextMenu(menu);
+    { label: focus.phase === 'stopped' ? 'Start focus timer' : 'Stop focus timer', click: () => focusCommand(focus.phase === 'stopped' ? 'start' : 'stop') },
+    { label: 'Quiet mode', type: 'checkbox', checked: settings.quietMode, click: item => applySettings({ quietMode: item.checked }).catch(showError) },
+    { type: 'separator' }, { label: 'Quit', click: () => app.quit() },
+  ]));
 }
-
+function showError(error) { dialog.showErrorBox('DesktopCompanion', error.message); }
 function buildTray() {
-  const iconPath = path.join(__dirname, 'assets', 'tray.png');
-  let img;
-  try {
-    img = nativeImage.createFromPath(iconPath);
-    if (img.isEmpty()) throw new Error('empty');
-  } catch {
-    img = nativeImage.createEmpty();
-  }
-  tray = new Tray(img);
-  tray.setToolTip('DesktopCompanion');
-  updateTrayMenu();
-  tray.on('click', () => mascotWindow && (mascotWindow.isVisible() ? mascotWindow.hide() : mascotWindow.show()));
+  let img = nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png'));
+  if (img.isEmpty()) img = nativeImage.createFromDataURL('data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'assets', 'tray-fallback.png')).toString('base64'));
+  if (process.platform === 'darwin') img.setTemplateImage(true);
+  tray = new Tray(img); tray.setToolTip('DesktopCompanion');
+  tray.on('click', toggleMascot); updateTray();
 }
-
-async function pickVrm() {
-  const result = await dialog.showOpenDialog({
-    title: 'Choose a VRM avatar',
-    filters: [{ name: 'VRM models', extensions: ['vrm'] }],
-    properties: ['openFile'],
-  });
-  if (result.canceled || !result.filePaths[0]) return null;
-  applySettingsPatch({ vrmPath: result.filePaths[0] });
-  return result.filePaths[0];
+function registerShortcut(shortcut) {
+  if (shortcut === activeShortcut) return;
+  let success = false;
+  try { success = globalShortcut.register(shortcut, createSettingsWindow); } catch { /* invalid accelerator */ }
+  if (!success) throw new Error('Shortcut is unavailable. Choose another combination.');
+  if (activeShortcut) globalShortcut.unregister(activeShortcut);
+  activeShortcut = shortcut;
 }
-
-function broadcastSettings() {
-  for (const w of BrowserWindow.getAllWindows()) {
-    w.webContents.send('settings:updated', settings);
-  }
-}
-
-function applySettingsPatch(patch) {
+async function applySettings(patch) {
   const clean = sanitizePatch(patch);
-  const prevSize = settings.windowSize;
-  const prevClickThrough = settings.clickThrough;
-  const prevLogin = settings.launchAtLogin;
+  if (clean.vrmPath !== undefined && clean.vrmPath !== null && !(await avatars.isAllowed(clean.vrmPath))) throw new Error('Select an avatar through the picker or catalog first');
+  if (clean.launchAtLogin !== undefined && clean.launchAtLogin !== settings.launchAtLogin && !canAutostart) throw new Error('Launch at login is supported in packaged Windows and macOS builds');
+  if (clean.shortcut !== undefined) registerShortcut(clean.shortcut);
+  if (clean.launchAtLogin !== undefined && clean.launchAtLogin !== settings.launchAtLogin) app.setLoginItemSettings({ openAtLogin: clean.launchAtLogin });
+  const previous = settings;
   settings = { ...settings, ...clean };
-  saveSettingsNow(settings);
-
+  scheduleSave();
   if (mascotWindow) {
-    mascotWindow.setAlwaysOnTop(!!settings.alwaysOnTop, settings.alwaysOnTop ? 'screen-saver' : 'normal');
-    if (settings.windowSize !== prevSize) {
-      const size = settings.windowSize;
-      mascotWindow.setResizable(true);
-      mascotWindow.setSize(size, size);
-      mascotWindow.setResizable(false);
-    }
-    if (settings.clickThrough !== prevClickThrough) {
-      mascotWindow.setIgnoreMouseEvents(!!settings.clickThrough, { forward: true });
-    }
+    if (settings.alwaysOnTop !== previous.alwaysOnTop) mascotWindow.setAlwaysOnTop(settings.alwaysOnTop, settings.alwaysOnTop ? 'floating' : 'normal');
+    if (settings.windowSize !== previous.windowSize) recoverPosition();
+    if (settings.clickThrough !== previous.clickThrough || settings.transparentPassthrough !== previous.transparentPassthrough) setIgnoring(settings.clickThrough);
   }
-
-  if (settings.launchAtLogin !== prevLogin && app.isPackaged) {
-    try {
-      app.setLoginItemSettings({ openAtLogin: !!settings.launchAtLogin });
-    } catch (err) {
-      console.error('Failed to update login item settings', err);
-    }
-  }
-
-  updateTrayMenu();
-  broadcastSettings();
+  updateCursorPolling(); updateTray(); send('settings:updated', settings);
   return settings;
 }
-
-function isAllowedVrmPath(filePath) {
-  if (typeof filePath !== 'string' || !filePath.toLowerCase().endsWith('.vrm')) {
-    return false;
-  }
-  const resolved = path.resolve(filePath);
-  const bundledRoot = path.resolve(bundledAvatarsDir) + path.sep;
-  if (resolved.startsWith(bundledRoot)) return true;
-  if (settings.vrmPath && resolved === path.resolve(settings.vrmPath)) return true;
-  return false;
+async function pickVrm() {
+  const result = await dialog.showOpenDialog({ title: 'Choose a VRM avatar', filters: [{ name: 'VRM models', extensions: ['vrm'] }], properties: ['openFile'] });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const real = await avatars.approve(result.filePaths[0]);
+  if (!avatarCatalog.some(item => item.path === real)) avatarCatalog.push(await avatars.describe(real));
+  await applySettings({ vrmPath: real });
+  return real;
+}
+function updateCursorPolling() {
+  clearInterval(cursorTimer); cursorTimer = null;
+  if (!visibility() || (!settings.cursorTracking && (!settings.transparentPassthrough || settings.clickThrough))) return;
+  let lastKey = '';
+  cursorTimer = setInterval(() => {
+    if (!visibility()) return;
+    const pt = screen.getCursorScreenPoint();
+    const b = mascotWindow.getBounds();
+    const key = `${pt.x},${pt.y},${b.x},${b.y},${b.width},${b.height}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    send('cursor:move', { nx: (pt.x - b.x) / b.width, ny: (pt.y - b.y) / b.height }, [mascotWindow]);
+  }, 50);
+}
+function focusCommand(command) {
+  if (command === 'start') focus.start(settings.focusMinutes);
+  else if (command === 'pause') focus.togglePause();
+  else if (command === 'stop') focus.stop();
+  else throw new Error('Invalid focus command');
+  clearInterval(focusTimer); focusTimer = null;
+  if (focus.phase !== 'stopped') focusTimer = setInterval(() => {
+    if (focus.tick(settings.focusMinutes, settings.breakMinutes) && !settings.quietMode) {
+      const message = focus.phase === 'break' ? 'Time for a break. Stretch and rest your eyes.' : 'Break finished. Ready for another focus session?';
+      send('companion:message', message);
+      if (Notification.isSupported()) new Notification({ title: 'DesktopCompanion', body: message }).show();
+    }
+    send('focus:updated', focus.snapshot());
+  }, 1000);
+  updateTray(); send('focus:updated', focus.snapshot());
+  return focus.snapshot();
 }
 
-// ---- IPC ----
-ipcMain.handle('settings:get', () => settings);
-ipcMain.handle('settings:set', (_e, patch) => applySettingsPatch(patch));
-ipcMain.handle('vrm:pick', pickVrm);
-
-ipcMain.handle('avatars:list', () => {
-  try {
-    return fs.readdirSync(bundledAvatarsDir)
-      .filter((f) => f.toLowerCase().endsWith('.vrm'))
-      .map((f) => ({ name: f.replace(/\.vrm$/i, ''), path: path.join(bundledAvatarsDir, f) }));
-  } catch {
-    return [];
-  }
+handle('settings:get', () => settings);
+handle('settings:set', applySettings);
+handle('runtime:get', () => ({ canAutostart, activeShortcut, visible: visibility(), focus: focus.snapshot(), displays: screen.getAllDisplays().map(d => ({ id: d.id, label: d.label || `${d.workArea.width}×${d.workArea.height}` })) }));
+handle('vrm:pick', pickVrm);
+handle('avatars:list', () => avatarCatalog);
+handle('vrm:readBytes', async filePath => new Uint8Array(await avatars.read(filePath)));
+handle('vrm:import', async bytes => {
+  const real = await avatars.importBytes(bytes);
+  avatarCatalog = await avatars.list();
+  await applySettings({ vrmPath: real });
+  return real;
 });
-
-ipcMain.handle('vrm:readBytes', async (_e, filePath) => {
-  if (!isAllowedVrmPath(filePath)) {
-    console.warn('Blocked unauthorized VRM read:', filePath);
-    return null;
-  }
-  try {
-    const buf = fs.readFileSync(path.resolve(filePath));
-    return new Uint8Array(buf);
-  } catch (err) {
-    console.error('vrm:readBytes failed', err);
-    return null;
-  }
+handle('focus:command', focusCommand);
+handle('window:reset', displayId => {
+  if (displayId !== undefined && !screen.getAllDisplays().some(d => d.id === displayId)) throw new Error('Unknown monitor');
+  showMascot(); recoverPosition(displayId, true);
 });
-
-ipcMain.on('window:drag', (_e, payload) => {
-  const { dx, dy } = payload || {};
-  if (!mascotWindow || !Number.isFinite(dx) || !Number.isFinite(dy)) return;
-  const [x, y] = mascotWindow.getPosition();
-  mascotWindow.setPosition(Math.round(x + dx), Math.round(y + dy));
+on('window:drag', payload => {
+  if (!mascotWindow || settings.positionLocked || !Number.isFinite(payload?.dx) || !Number.isFinite(payload?.dy)) return;
+  const b = mascotWindow.getBounds();
+  const proposed = { ...b, x: Math.round(b.x + Math.max(-2000, Math.min(2000, payload.dx))), y: Math.round(b.y + Math.max(-2000, Math.min(2000, payload.dy))) };
+  // Permit crossing monitor edges while dragging; fit fully on release.
+  const touchesDisplay = screen.getAllDisplays().some(({ workArea: a }) => proposed.x < a.x + a.width && proposed.x + proposed.width > a.x && proposed.y < a.y + a.height && proposed.y + proposed.height > a.y);
+  mascotWindow.setBounds(touchesDisplay ? proposed : fitBounds(proposed, screen.getAllDisplays()));
+}, true);
+on('window:drag-end', () => recoverPosition(), true);
+on('window:hit', hit => {
+  if (typeof hit !== 'boolean') return;
+  setIgnoring(settings.clickThrough || (settings.transparentPassthrough && !hit));
+}, true);
+on('window:hide', () => mascotWindow?.hide());
+on('app:quit', () => app.quit());
+on('settings:open', createSettingsWindow);
+app.on('second-instance', showMascot);
+app.on('activate', showMascot);
+app.whenReady().then(async () => {
+  await loadSettings();
+  avatarCatalog = await avatars.list();
+  if (!settings.vrmPath) settings.vrmPath = avatarCatalog[0]?.path || null;
+  if (settings.vrmPath && !avatarCatalog.some(item => item.path === settings.vrmPath)) avatarCatalog.push(await avatars.describe(settings.vrmPath));
+  try { registerShortcut(settings.shortcut); } catch (error) { console.warn(error.message); }
+  createMascotWindow(); buildTray(); updateCursorPolling();
+  for (const event of ['display-added', 'display-removed', 'display-metrics-changed']) screen.on(event, () => { recoverPosition(); updateTray(); });
+  scheduleSave();
+}).catch(showError);
+app.on('before-quit', event => {
+  if (quitting) return;
+  event.preventDefault(); quitting = true;
+  clearTimeout(saveTimer); clearInterval(cursorTimer); clearInterval(focusTimer);
+  persistSettings().finally(() => app.quit());
 });
-
-ipcMain.on('window:ignore-mouse', (_e, ignore, options) => {
-  if (!mascotWindow) return;
-  mascotWindow.setIgnoreMouseEvents(Boolean(ignore), options);
-});
-
-ipcMain.on('window:hide', () => mascotWindow && mascotWindow.hide());
-ipcMain.on('app:quit', () => app.quit());
-ipcMain.on('settings:open', () => createSettingsWindow());
-
-app.on('second-instance', () => {
-  if (mascotWindow) {
-    if (!mascotWindow.isVisible()) mascotWindow.show();
-    mascotWindow.focus();
-  }
-});
-
-app.whenReady().then(() => {
-  settings = loadSettings();
-  if (!settings.vrmPath || !fs.existsSync(settings.vrmPath)) {
-    settings.vrmPath = defaultAvatarPath();
-    saveSettingsNow(settings);
-  }
-  createMascotWindow();
-  buildTray();
-
-  globalShortcut.register('CommandOrControl+Shift+M', () => {
-    if (settingsWindow) settingsWindow.focus();
-    else createSettingsWindow();
-  });
-
-  // Lightweight global cursor tracking for head/eye look-at across the desktop.
-  let lastCx = -1;
-  let lastCy = -1;
-  cursorTimer = setInterval(() => {
-    if (!mascotWindow || !mascotWindow.isVisible()) return;
-    const pt = screen.getCursorScreenPoint();
-    if (pt.x === lastCx && pt.y === lastCy) return;
-    lastCx = pt.x;
-    lastCy = pt.y;
-    const [wx, wy, ww, wh] = mascotWindow.getBounds
-      ? (() => { const b = mascotWindow.getBounds(); return [b.x, b.y, b.width, b.height]; })()
-      : [0, 0, 420, 420];
-    const nx = Math.max(-1, Math.min(2, (pt.x - wx) / ww));
-    const ny = Math.max(-1, Math.min(2, (pt.y - wy) / wh));
-    mascotWindow.webContents.send('cursor:move', { nx, ny });
-  }, 50);
-});
-
-app.on('will-quit', () => {
-  globalShortcut.unregisterAll();
-  if (cursorTimer) clearInterval(cursorTimer);
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveSettingsNow();
-  }
-});
-
-// Keep the tray app alive after its windows close. This event has no arguments.
-app.on('window-all-closed', () => {});
+app.on('will-quit', () => globalShortcut.unregisterAll());
+app.on('window-all-closed', () => { /* the tray keeps the app alive */ });
