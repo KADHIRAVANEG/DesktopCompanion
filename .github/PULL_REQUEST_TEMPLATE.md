@@ -20,8 +20,8 @@
 
 ## How was this tested?
 
-- [ ] `bun run renderer:build` succeeds
-- [ ] Ran the packaged `.exe` locally
+- [ ] `npm run check` succeeds
+- [ ] Ran the packaged app on the target operating system
 - [ ] Tested with at least one VRM model
 - [ ] Verified idle RAM / CPU usage did not regress
 

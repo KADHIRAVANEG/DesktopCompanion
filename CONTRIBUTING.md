@@ -48,6 +48,10 @@ git switch -c feature/your-feature
 git push -u origin feature/your-feature
 ```
 
+## Validation
+
+Run `npm run check` before opening a pull request. It runs the Node regression tests, JavaScript syntax checks, and production renderer build. GitHub Actions runs the same command for pull requests and pushes to development branches. Packaged UI and platform behavior still need manual checks on the target OS.
+
 ## Ground rules
 
 - Keep the mascot lightweight. Idle RAM budget: **≤ 250 MB**. Idle CPU: **≤ 2%**.
