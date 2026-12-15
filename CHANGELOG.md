@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fix a crash when the last window closes; keep the tray application running.
+- Add a lifecycle regression test and checks for pull requests and development branches.
+- Document the feature → develop → main branching workflow.
+
 ## 0.1.1
 
 - Keep the empty-state overlay hidden after an avatar loads.
