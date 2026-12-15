@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
+const { createRequire } = require('node:module');
+const projectRequire = createRequire(path.resolve(__dirname, '../main.cjs'));
 
 test('closing the last window keeps the tray app alive without an event argument', () => {
   const handlers = new Map();
@@ -18,7 +20,7 @@ test('closing the last window keeps the tray app alive without an event argument
   };
   const electron = { app, ipcMain: { handle() {}, on() {} } };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../main.cjs'), 'utf8'), {
-    require: (name) => name === 'electron' ? electron : require(name),
+    require: (name) => name === 'electron' ? electron : projectRequire(name),
     __dirname: path.join(__dirname, '..'),
     process: { platform: 'linux', env: {} },
   });

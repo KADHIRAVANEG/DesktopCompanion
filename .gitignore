@@ -10,3 +10,5 @@ Thumbs.db
 !.env.example
 .vscode/
 .idea/
+playwright-report/
+test-results/
